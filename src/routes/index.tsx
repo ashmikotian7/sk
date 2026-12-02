@@ -5,6 +5,7 @@ import { config } from "@/config/birthday";
 import { Atmosphere } from "@/components/Atmosphere";
 import { TiltCard } from "@/components/TiltCard";
 import { Typewriter } from "@/components/Typewriter";
+import { MusicBoxPlayer } from "@/lib/music-box";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -33,9 +34,59 @@ const SECTIONS = [
   { id: "wish", label: "WISH" },
 ];
 
+function useMusicPlayer() {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const musicBoxRef = useRef<MusicBoxPlayer | null>(null);
+  const [playing, setPlaying] = useState(false);
+
+  const play = () => {
+    const el = audioRef.current;
+    const startFallback = () => {
+      if (!musicBoxRef.current) {
+        musicBoxRef.current = new MusicBoxPlayer();
+      }
+      void musicBoxRef.current
+        .start()
+        .then(() => setPlaying(true))
+        .catch(() => setPlaying(false));
+    };
+
+    if (!el) {
+      startFallback();
+      return;
+    }
+
+    void el
+      .play()
+      .then(() => setPlaying(true))
+      .catch(startFallback);
+  };
+
+  const pause = () => {
+    audioRef.current?.pause();
+    musicBoxRef.current?.stop();
+    setPlaying(false);
+  };
+
+  const toggle = () => {
+    if (playing) pause();
+    else play();
+  };
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      musicBoxRef.current?.stop();
+    };
+  }, []);
+
+  return { audioRef, playing, play, toggle };
+}
+
 function Experience() {
   const [entered, setEntered] = useState(false);
   const [active, setActive] = useState("home");
+  const music = useMusicPlayer();
 
   useEffect(() => {
     if (!entered) return;
@@ -52,10 +103,17 @@ function Experience() {
     return () => obs.disconnect();
   }, [entered]);
 
+  const handleEnter = () => {
+    setEntered(true);
+    if (!music.playing) {
+      music.play();
+    }
+  };
+
   return (
     <main className="relative min-h-screen max-w-full overflow-x-hidden bg-background text-foreground">
       <Atmosphere />
-      <Gate entered={entered} onEnter={() => setEntered(true)} />
+      <Gate entered={entered} onEnter={handleEnter} />
 
       <div
         className={`relative z-10 transition-all duration-[1400ms] ${
@@ -65,7 +123,7 @@ function Experience() {
         }`}
       >
         <FloatingNav active={active} />
-        <MusicButton />
+        <MusicButton audioRef={music.audioRef} playing={music.playing} onToggle={music.toggle} />
         <Portrait />
         <Message />
         <Timeline />
@@ -139,29 +197,22 @@ function FloatingNav({ active }: { active: string }) {
 }
 
 /* ----------------------------------------------------------------- MUSIC */
-function MusicButton() {
-  const audio = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-
+function MusicButton({
+  audioRef,
+  playing,
+  onToggle,
+}: {
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  playing: boolean;
+  onToggle: () => void;
+}) {
   return (
     <>
       {/* Replace config.musicUrl with your own track (drop a file in /public). */}
-      <audio ref={audio} src={config.musicUrl} loop preload="none" />
+      <audio ref={audioRef} src={config.musicUrl} loop preload="none" />
       <button
         aria-label={playing ? "Pause music" : "Play music"}
-        onClick={() => {
-          const el = audio.current;
-          if (!el) return;
-          if (playing) {
-            el.pause();
-            setPlaying(false);
-          } else {
-            void el
-              .play()
-              .then(() => setPlaying(true))
-              .catch(() => setPlaying(false));
-          }
-        }}
+        onClick={onToggle}
         className={`glass-panel fixed bottom-4 right-4 z-40 flex h-11 w-11 items-center justify-center rounded-full text-ivory/70 transition-all duration-500 hover:text-ivory sm:bottom-6 sm:right-6 sm:h-12 sm:w-12 ${
           playing ? "wine-glow" : ""
         }`}
